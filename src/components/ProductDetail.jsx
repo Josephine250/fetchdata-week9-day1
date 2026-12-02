@@ -1,9 +1,12 @@
+import { ErrorBoundary } from "react-error-boundary"
 import { useProduct } from "../hooks/useProduct"
-import Spinner from "./Spinner"
-import ErrorMessage from "./ErrorMessage"
+import ProductDetailsSkeleton from "./ProductDetailsSkeleton"
+import ErrorState from "./ErrorState"
+import ReviewsWidget from "./ReviewsWidget"
+import WidgetFallback from "./WidgetFallback"
 
 export default function ProductDetail({ id, onClose }) {
-  const { status, data, error } = useProduct(id)
+  const { status, data, error, refetch } = useProduct(id)
 
   return (
     <div
@@ -21,16 +24,24 @@ export default function ProductDetail({ id, onClose }) {
             Close
           </button>
         </div>
-        {status === "loading" && <Spinner />}
-        {status === "error" && <ErrorMessage error={error} />}
+
+        {status === "loading" && <ProductDetailsSkeleton />}
+        {status === "error" && (
+          <ErrorState error={error} onRetry={refetch} title="We couldn't load this product" />
+        )}
         {status === "success" && (
           <div>
-            <img src={data.thumbnail} alt="" className="mx-auto h-48 object-contain" />
+            <img src={data.thumbnail} alt="" className="mx-auto block h-48 object-contain" />
             <h2 className="mt-3 text-xl font-semibold text-slate-900">{data.title}</h2>
             <p className="text-sm text-slate-500">{data.category} · {data.brand ?? "No brand"}</p>
-            <p className="mt-3 text-slate-700">{data.description}</p>
+            <p className="mt-3 min-h-12 text-slate-700">{data.description}</p>
             <p className="mt-3 text-lg font-semibold">${data.price}</p>
             <p className="text-sm text-slate-500">Rating {data.rating} · {data.stock} in stock</p>
+
+            {/* One widget crashing must not take down the rest of the page */}
+            <ErrorBoundary FallbackComponent={WidgetFallback} onError={(err) => console.error(err)}>
+              <ReviewsWidget reviews={data.reviews} />
+            </ErrorBoundary>
           </div>
         )}
       </div>

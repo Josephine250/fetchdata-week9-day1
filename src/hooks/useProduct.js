@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import axios from "axios"
 import { fetchProduct } from "../api/products"
 
 export function useProduct(id) {
   const [state, setState] = useState({ status: "loading", data: null, error: null })
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (id == null) return // "enabled" pattern: nothing to fetch yet
@@ -18,7 +19,9 @@ export function useProduct(id) {
       })
 
     return () => controller.abort()
-  }, [id])
+  }, [id, reloadKey])
 
-  return state
+  const refetch = useCallback(() => setReloadKey((k) => k + 1), [])
+
+  return { ...state, refetch }
 }

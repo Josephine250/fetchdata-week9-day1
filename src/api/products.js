@@ -38,3 +38,17 @@ export async function deleteProduct(id) {
   const { data } = await api.delete(`/products/${id}`)
   return data // DummyJSON simulates this: nothing is really deleted
 }
+
+// ---- Used only by the States gallery to test real error responses ----
+
+// A real 404 from the API (a product that doesn't exist)
+export async function fetchMissingProduct() {
+  const { data } = await api.get("/products/99999")
+  return data
+}
+
+// A real 500 response (absolute URL, so baseURL is ignored)
+export async function fetchServerError() {
+  const { data } = await api.get("https://httpstat.us/500")
+  return data
+}

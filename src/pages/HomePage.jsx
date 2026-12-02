@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import axios from "axios"
 import { fetchCategories, fetchProducts } from "../api/products"
 import { useCategories } from "../hooks/useCategories"
 import { useProducts } from "../hooks/useProducts"
 import { getSearchParam, setSearchParams } from "../utils/url"
 import ProductCard from "../components/ProductCard"
-import Spinner from "../components/Spinner"
-import ErrorMessage from "../components/ErrorMessage"
+import ProductGridSkeleton from "../components/ProductGridSkeleton"
+import ErrorState from "../components/ErrorState"
+import InlineWarning from "../components/InlineWarning"
 
 function CategoryChips({ categories, onSelectCategory }) {
   return (
@@ -19,6 +19,17 @@ function CategoryChips({ categories, onSelectCategory }) {
         >
           {c}
         </button>
+      ))}
+    </div>
+  )
+}
+
+// Same height as a real chip (text-sm 20px + py-1 8px + border 2px = 30px)
+function CategoryChipsSkeleton() {
+  return (
+    <div className="flex flex-wrap gap-2" aria-hidden="true">
+      {Array.from({ length: 16 }, (_, i) => (
+        <div key={i} className="h-[30px] w-24 rounded-full bg-slate-200 motion-safe:animate-pulse" />
       ))}
     </div>
   )
@@ -39,8 +50,18 @@ function FeaturedGrid({ products }) {
 // even though they don't depend on each other.
 function WaterfallHome({ onSelectCategory }) {
   const categories = useCategories() // request 1
-  if (categories.status === "loading") return <Spinner />
-  if (categories.status === "error") return <ErrorMessage error={categories.error} />
+
+  if (categories.status === "loading") {
+    return (
+      <div className="space-y-6">
+        <CategoryChipsSkeleton />
+        <ProductGridSkeleton count={8} withActions={false} />
+      </div>
+    )
+  }
+  if (categories.status === "error") {
+    return <ErrorState error={categories.error} onRetry={categories.refetch} title="We couldn't load the shop" />
+  }
   return (
     <div className="space-y-6">
       <CategoryChips categories={categories.data} onSelectCategory={onSelectCategory} />
@@ -51,43 +72,69 @@ function WaterfallHome({ onSelectCategory }) {
 
 function WaterfallFeatured() {
   const featured = useProducts({ limit: 8 })
-  if (featured.status === "loading") return <Spinner />
-  if (featured.status === "error") return <ErrorMessage error={featured.error} onRetry={featured.refetch} />
+  if (featured.status === "loading") return <ProductGridSkeleton count={8} withActions={false} />
+  if (featured.status === "error" && !featured.data) {
+    return <ErrorState error={featured.error} onRetry={featured.refetch} title="We couldn't load featured products" />
+  }
   return <FeaturedGrid products={featured.data.products} />
 }
 
-/* ---------- AFTER: one effect, Promise.all = parallel ---------- */
+/* ---------- AFTER: one effect, parallel, with partial failures ---------- */
+// Promise.allSettled starts both requests at the same time (like Promise.all)
+// but one failing does not throw away the other one.
 function ParallelHome({ onSelectCategory }) {
-  const [state, setState] = useState({ status: "loading", products: [], categories: [], error: null })
+  const [state, setState] = useState({ status: "loading", products: null, categories: null })
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    setState((s) => ({ ...s, status: "loading", error: null }))
+    setState({ status: "loading", products: null, categories: null })
 
-    Promise.all([
+    Promise.allSettled([
       fetchProducts({ limit: 8, signal: controller.signal }),
       fetchCategories({ signal: controller.signal }),
-    ])
-      .then(([productsRes, categories]) => {
-        setState({ status: "success", products: productsRes.products, categories, error: null })
+    ]).then(([productsRes, categoriesRes]) => {
+      if (controller.signal.aborted) return // unmounted or reloaded: ignore
+      setState({
+        status: "done",
+        products:
+          productsRes.status === "fulfilled"
+            ? { data: productsRes.value.products }
+            : { error: productsRes.reason },
+        categories:
+          categoriesRes.status === "fulfilled"
+            ? { data: categoriesRes.value }
+            : { error: categoriesRes.reason },
       })
-      .catch((error) => {
-        if (axios.isCancel(error)) return
-        setState((s) => ({ ...s, status: "error", error }))
-      })
+    })
 
     return () => controller.abort()
   }, [reloadKey])
 
-  if (state.status === "loading") return <Spinner />
-  if (state.status === "error") {
-    return <ErrorMessage error={state.error} onRetry={() => setReloadKey((k) => k + 1)} />
+  const reload = () => setReloadKey((k) => k + 1)
+
+  if (state.status === "loading") {
+    return (
+      <div className="space-y-6">
+        <CategoryChipsSkeleton />
+        <ProductGridSkeleton count={8} withActions={false} />
+      </div>
+    )
   }
+
   return (
     <div className="space-y-6">
-      <CategoryChips categories={state.categories} onSelectCategory={onSelectCategory} />
-      <FeaturedGrid products={state.products} />
+      {state.categories.error ? (
+        <InlineWarning onRetry={reload}>Couldn't load the categories.</InlineWarning>
+      ) : (
+        <CategoryChips categories={state.categories.data} onSelectCategory={onSelectCategory} />
+      )}
+
+      {state.products.error ? (
+        <ErrorState error={state.products.error} onRetry={reload} title="We couldn't load featured products" />
+      ) : (
+        <FeaturedGrid products={state.products.data} />
+      )}
     </div>
   )
 }
@@ -108,7 +155,7 @@ export default function HomePage({ onSelectCategory }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-slate-900">Featured products</h2>
         <div className="flex items-center gap-2 text-sm text-slate-600">
-          
+          <span>Loading mode:</span>
           <button
             onClick={() => changeMode("waterfall")}
             aria-pressed={mode === "waterfall"}
